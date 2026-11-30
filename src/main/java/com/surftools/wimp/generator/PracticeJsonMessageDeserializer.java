@@ -275,6 +275,10 @@ public class PracticeJsonMessageDeserializer {
 		while (it.hasNext()) {
 			var jsonRadioEntry = it.next();
 			if (jsonRadioEntry != null) {
+				if (jsonRadioEntry.get("rowNumber") == null) {
+					radioEntries.add(RadioEntry.EMPTY);
+					continue;
+				}
 				var rowNumber = jsonRadioEntry.get("rowNumber").asInt();
 				var zoneGroup = jsonRadioEntry.get("zoneGroup").asText();
 				var channelNumber = jsonRadioEntry.get("channelNumber").asText();
