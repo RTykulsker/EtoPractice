@@ -87,15 +87,20 @@ public class FinalizeProcessor extends AbstractBaseProcessor {
 	private EmailContext emailContext;
 	private WinlinkContext winlinkContext;
 	private List<String> archiveRootNamesList = new ArrayList<>();
-	private List<String> publicationRootNamesList = new ArrayList<>();
+	private List<String> publishResultsRootNamesList = new ArrayList<>();
+	private List<String> publishInstructionsRootNamesList = new ArrayList<>();
 
-	private boolean doPublish = false;
+	private boolean doPublishResults = false;
+	private boolean doPublishInstructions = false;
 	private boolean doArchive = false;
 	private boolean doEmail = false;
 	private boolean doEmailViaInternet = false;
 	private boolean doEmailViaWinlink = false;
 	private boolean doSnapshot = false;
 	private boolean isFinalizing = false;
+
+	private String nextInstructionsText = null;
+	private String nextExerciseDateString = null;
 
 	@Override
 	public void initialize(IConfigurationManager cm, IMessageManager mm) {
@@ -105,12 +110,13 @@ public class FinalizeProcessor extends AbstractBaseProcessor {
 			return;
 		}
 
-		doPublish = initialize_publish();
+		doPublishResults = initialize_publish_results();
+		doPublishInstructions = initialize_publish_instructions();
 		doArchive = initialize_archive();
 		doEmail = initialize_email();
 		doSnapshot = initialize_snapshot();
 
-		isFinalizing = doPublish || doArchive || doEmail || doSnapshot;
+		isFinalizing = doPublishResults || doPublishInstructions || doArchive || doEmail || doSnapshot;
 	}
 
 	@Override
@@ -124,43 +130,93 @@ public class FinalizeProcessor extends AbstractBaseProcessor {
 			return;
 		}
 
-		do_publish();
+		do_publish_results();
+		do_publish_instructions();
 		do_email(); // move up email, so that email_via_winlink file gets archived
 		do_archive();
 		do_snapshot();
 	} // end postProcess
 
-	private boolean initialize_publish() {
-		var isEnabledViaConfig = cm.getAsBoolean(Key.ENABLE_FINALIZE_PUBLISHED, true);
+	private boolean initialize_publish_results() {
+		var isEnabledViaConfig = cm.getAsBoolean(Key.ENABLE_FINALIZE_PUBLISH_RESULTS, true);
 		if (!isEnabledViaConfig) {
-			logger.warn("### published finalizing not enabled via configuration");
+			logger.warn("### publishing results finalizing not enabled via configuration");
 			return false;
 		}
 
-		var publicationRootNames = cm.getAsString(Key.PATH_PUBLICATION);
-		if (publicationRootNames == null) {
-			logger.warn("### path.publication is null. Can't publish");
+		var publishResultsRootNames = cm.getAsString(Key.PATH_PUBLISH_RESULTS);
+		if (publishResultsRootNames == null) {
+			logger.warn("### path.publish.results is null. Can't publish results");
 			return false;
 		}
-		var fields = publicationRootNames.split(",");
+		var fields = publishResultsRootNames.split(",");
 
-		for (var publicationRootName : fields) {
-			var remoteFilePath = Path.of(publicationRootName, "REMOTE");
+		for (var resultRootName : fields) {
+			var remoteFilePath = Path.of(resultRootName, "REMOTE");
 			var remoteFile = remoteFilePath.toFile();
 			if (!remoteFile.exists()) {
-				logger.warn("### remote file: " + remoteFilePath.toString() + " not found.");
+				logger.warn("### remote result file: " + remoteFilePath.toString() + " not found.");
 				return false;
 			} else {
-				publicationRootNamesList.add(publicationRootName);
+				publishResultsRootNamesList.add(resultRootName);
 			}
 		}
 
-		var isOk = publicationRootNamesList.size() > 0;
+		var isOk = publishResultsRootNamesList.size() > 0;
 		if (isOk) {
-			logger.info("will publish to the following remotes: " + String.join(", ", publicationRootNamesList));
+			logger.info(
+					"will publish results to the following remotes: " + String.join(", ", publishResultsRootNamesList));
 			return true;
 		} else {
-			logger.warn("### NO remote file system not found. Can't publish");
+			logger.warn("### NO remote file system not found. Can't publish results");
+			return false;
+		}
+	}
+
+	private boolean initialize_publish_instructions() {
+		var isEnabledViaConfig = cm.getAsBoolean(Key.ENABLE_FINALIZE_PUBLISH_INSTRUCTIONS, true);
+		if (!isEnabledViaConfig) {
+			logger.warn("### publishing instructions finalizing not enabled via configuration");
+			return false;
+		}
+
+		nextInstructionsText = (String) mm.getContextObject(PracticeProcessorTool.RAW_INSTRUCTIONS_KEY);
+		if (nextInstructionsText == null) {
+			logger.warn("### Next exercise instructions not found. Can't publish instructions");
+			return false;
+		}
+
+		nextExerciseDateString = (String) mm.getContextObject(PracticeProcessorTool.NEXT_EXERCISE_DATE_STRING);
+		if (nextExerciseDateString == null) {
+			logger.warn("### Next exercise date not found. Can't publish instructions");
+			return false;
+		}
+
+		var publishInstructionsRootNames = cm.getAsString(Key.PATH_PUBLISH_INSTRUCTIONS);
+		if (publishInstructionsRootNames == null) {
+			logger.warn("### path.publish.instructions is null. Can't publish instructions");
+			return false;
+		}
+		var fields = publishInstructionsRootNames.split(",");
+
+		for (var resultRootName : fields) {
+			var remoteFilePath = Path.of(resultRootName, "REMOTE");
+			var remoteFile = remoteFilePath.toFile();
+			if (!remoteFile.exists()) {
+				logger.warn("### remote instruction file: " + remoteFilePath.toString() + " not found.");
+				return false;
+			} else {
+				publishInstructionsRootNamesList.add(resultRootName);
+			}
+		}
+
+		var isOk = publishInstructionsRootNamesList.size() > 0;
+		if (isOk) {
+			logger.info("will publish instructions to the following remotes: "
+					+ String.join(", ", publishInstructionsRootNamesList));
+			return true;
+		} else {
+			logger.warn("### NO remote file system not found. Can't publish instructions");
 			return false;
 		}
 	}
@@ -336,21 +392,45 @@ public class FinalizeProcessor extends AbstractBaseProcessor {
 		return true;
 	}
 
-	private void do_publish() {
-		if (!doPublish) {
-			logger.info("publish finalization not enabled.");
+	private void do_publish_results() {
+		if (!doPublishResults) {
+			logger.info("publish results finalization not enabled.");
 			return;
 		}
 
 		var yearString = dateString.substring(0, 4);
-		for (var publicationRootName : publicationRootNamesList) {
+		for (var publicationRootName : publishResultsRootNamesList) {
 			var remotePath = Path.of(publicationRootName, "results", yearString, dateString);
-			logger.info("begin copy of published local: " + publishedPath.toString() + " to remote: "
+			logger.info("begin copy of published results: local: " + publishedPath.toString() + " to remote: "
 					+ remotePath.toString());
 			FileUtils.makeDirIfNeeded(remotePath);
 			FileUtils.copyDirectory(publishedPath, remotePath);
-			logger.info("end copy of published local: " + publishedPath.toString() + " to remote: "
+			logger.info("end copy of published results: local: " + publishedPath.toString() + " to remote: "
 					+ remotePath.toString());
+		}
+	}
+
+	private void do_publish_instructions() {
+		if (!doPublishInstructions) {
+			logger.info("publish instructions finalization not enabled.");
+			return;
+		}
+
+		var yearString = nextExerciseDateString.substring(0, 4);
+		for (var instructionRootName : publishInstructionsRootNamesList) {
+			var remoteDirPath = Path.of(instructionRootName, "instructions", yearString, nextExerciseDateString);
+			FileUtils.makeDirIfNeeded(remoteDirPath);
+			var remoteFilePath = Path.of(remoteDirPath.toString(), nextExerciseDateString + "-instructions.txt");
+			logger.info("begin copy of next instructions local: " + publishedPath.toString() + " to remote: "
+					+ remoteFilePath.toString());
+			try {
+				Files.writeString(remoteFilePath, nextInstructionsText);
+			} catch (Exception e) {
+				logger.error("could not copy next instructions to remote path: " + remoteFilePath.toString() + ", "
+						+ e.getMessage());
+			}
+			logger.info("end copy of next instructions local: " + publishedPath.toString() + " to remote: "
+					+ remoteFilePath.toString());
 		}
 	}
 

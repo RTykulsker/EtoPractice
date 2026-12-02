@@ -27,6 +27,7 @@ SOFTWARE.
 package com.surftools.wimp.schedule;
 
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 
 import com.surftools.wimp.core.IWritableTable;
 import com.surftools.wimp.core.MessageType;
@@ -56,9 +57,11 @@ public record ScheduleRecord(String name, LocalDate date, MessageType messageTyp
 	}
 
 	public static ScheduleRecord from(String[] fields) {
+		final DateTimeFormatter dtf = DateTimeFormatter.ofPattern("[yyyy-MM-dd][M/d/yyyy]");
+
 		var messageType = MessageType.fromString(fields[2].toLowerCase());
 		try {
-			return new ScheduleRecord(fields[1], LocalDate.parse(fields[0]), messageType, //
+			return new ScheduleRecord(fields[1], LocalDate.parse(fields[0], dtf), messageType, //
 					Boolean.parseBoolean(fields[3]), fields[4], fields[7]);
 		} catch (Exception e) {
 			return null;

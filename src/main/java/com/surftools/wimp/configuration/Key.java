@@ -36,10 +36,11 @@ import com.surftools.wimp.utils.config.IConfigurationKey;
  *
  */
 public enum Key implements IConfigurationKey {
-	PATH_REFERENCE("path.reference"), // dir where reference dirs/files are
+	PATH_INSTRUCTIONS("path.instructions"), // dir where instruction dirs/files are
 	PATH_EXERCISES("path.exercises"), // dir where we find input/, output/ and published/
 	PATH_NAG_CONTENT("path.nagContent"), // path to FILE where end-of-year nag is
-	PATH_PUBLICATION("path.publication"), // path to remote folder for publishing results
+	PATH_PUBLISH_RESULTS("path.publish.results"), // path to remote folder for publishing results
+	PATH_PUBLISH_INSTRUCTIONS("path.publish.instructions"), // path to remote folders for publishing instructions
 	PATH_ARCHIVE("path.archive"), // path to remote folder for archiving entire exercise
 	PATH_SCHEDULE("path.schedule"), // path to the expanded schedule.csv
 	PATH_DOGFOOD("path.dogfood"), // path to csv of eto volunteers
@@ -48,9 +49,9 @@ public enum Key implements IConfigurationKey {
 
 	MAP_TEMPLATE_METHOD("map.template.method"), // "fast" or "slow", default "fast"
 
-	ENABLE_FINALIZE("enable.finalize"), // set to true to enable, published, archive, snapshot to cloud, sends email,
-										// set on command line
-	ENABLE_FINALIZE_PUBLISHED("enable.finalize.published"), // transfer only published folder to cloud
+	ENABLE_FINALIZE("enable.finalize"), // set to true to enable published, etc. Set on command line
+	ENABLE_FINALIZE_PUBLISH_RESULTS("enable.finalize.publish.results"), // transfer only published folder to cloud
+	ENABLE_FINALIZE_PUBLISH_INSTRUCTIONS("enable.finalize.publish.instructions"), // publish instructions
 	ENABLE_FINALIZE_ARCHIVE("enable.finalize.archive"), // transfer all folders to cloud
 	ENABLE_FINALIZE_EMAIL_INTERNET("enable.finalize.email.internet"), // send email to interested parties via Internet
 	ENABLE_FINALIZE_EMAIL_WINLINK("enable.finalize.email.winlink"), // send email to interested parties via Winlink

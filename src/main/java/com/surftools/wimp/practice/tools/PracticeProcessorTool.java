@@ -45,7 +45,6 @@ import com.surftools.utils.FileUtils;
 import com.surftools.wimp.configuration.Key;
 import com.surftools.wimp.core.MessageManager;
 import com.surftools.wimp.generator.PracticeJsonMessageDeserializer;
-import com.surftools.wimp.message.ExportedMessage;
 import com.surftools.wimp.processors.std.PipelineProcessor;
 import com.surftools.wimp.schedule.ScheduleCheckResult;
 import com.surftools.wimp.schedule.ScheduleManager;
@@ -116,25 +115,25 @@ public class PracticeProcessorTool {
 					+ messageType.toString());
 
 			var exercisesPathName = cm.getAsString(Key.PATH_EXERCISES);
-			logger.info("exercises home" + exercisesPathName);
+			logger.info("exercises home: " + exercisesPathName);
 
 			// make exercises folder if needed
 			var exerciseYearString = String.valueOf(exerciseDate.getYear());
 			FileUtils.createDirectory(Path.of(exercisesPathName, exerciseYearString, exerciseDateString));
 			FileUtils.createDirectory(Path.of(exercisesPathName, exerciseYearString, exerciseDateString, "input"));
 
-			// fail fast on reading reference
-			var referencePathName = cm.getAsString(Key.PATH_REFERENCE);
-			logger.info("reference home: " + referencePathName);
-			var referencePath = Path.of(referencePathName, exerciseYearString, exerciseDateString,
-					exerciseDateString + "-reference.json");
-			var referenceFile = referencePath.toFile();
-			ExportedMessage referenceMessage = null;
-			if (referenceFile.exists()) {
-				var jsonString = copyReferenceFilesToInputIfNeededAndRead(referencePath, exerciseYearString, cm);
-				var deserializer = new PracticeJsonMessageDeserializer();
-				referenceMessage = deserializer.deserialize(jsonString, messageType);
-			}
+			// fail fast on reading reference.json, instructions.txt
+			var instructionsPathName = cm.getAsString(Key.PATH_INSTRUCTIONS);
+			logger.info("instructions home: " + instructionsPathName);
+			var instructionsDirPath = Path.of(instructionsPathName, exerciseYearString, exerciseDateString,
+					exerciseDateString);
+			logger.info("instructions dir: " + instructionsDirPath.toString());
+			checkSourceOfTruthThisExercise(instructionsDirPath);
+
+			var instructionsPath = Path.of(instructionsDirPath.toString() + "-reference.json");
+			var jsonString = copyReferenceFilesToInputIfNeededAndRead(instructionsPath, exerciseYearString, cm);
+			var deserializer = new PracticeJsonMessageDeserializer();
+			var referenceMessage = deserializer.deserialize(jsonString, messageType);
 
 			var winlinkCallsign = cm.getAsString(Key.WINLINK_NOTIFICATION_SOURCE);
 			logger.info("Winlink callsign: " + winlinkCallsign);
@@ -166,13 +165,12 @@ public class PracticeProcessorTool {
 						}
 						var nextExerciseYear = nextExerciseDate.getYear();
 						var nextExerciseDateString = dtf.format(nextExerciseDate);
-						var instructionPath = Path.of(referencePathName, "instructions",
-								String.valueOf(nextExerciseYear), nextExerciseDateString,
-								nextExerciseDateString + "-instructions.txt");
+						var instructionPath = Path.of(instructionsPathName, String.valueOf(nextExerciseYear),
+								nextExerciseDateString, nextExerciseDateString + "-instructions.txt");
 						instructionText = Files.readString(instructionPath);
 						mm.putContextObject(RAW_INSTRUCTIONS_KEY, instructionText);
 						mm.putContextObject(NEXT_EXERCISE_DATE_STRING, nextExerciseDateString);
-						checkSourceOfTruth(nextExerciseDateString, instructionText);
+						checkSourceOfTruthNextExercise(nextExerciseDateString, instructionText);
 						sb.append("\n\n" + DASHES_72 + "\n\n");
 						sb.append("INSTRUCTIONS for " + nextExerciseDateString + "\n\n");
 						sb.append(instructionText);
@@ -244,16 +242,18 @@ public class PracticeProcessorTool {
 				var fileName = refFile.getFileName().toString();
 				var inputFilePath = Path.of(inputPath.toString(), fileName);
 				var inputFile = inputFilePath.toFile();
+				var fileTypeName = "other";
+				fileTypeName = (fileName.endsWith("-reference.json")) ? "reference" : fileTypeName;
+				fileTypeName = (fileName.endsWith("-instructions.txt")) ? "instruction" : fileTypeName;
 				if (inputFile.exists()) {
-					logger.info("reference file: " + fileName + " already exists in input, skipping");
+					logger.info(fileTypeName + " file: " + fileName + " already exists in input, skipping");
 				} else {
 					Files.copy(refFile, inputFilePath);
-					logger.info("reference file: " + fileName + " copied to input");
+					logger.info(fileTypeName + " file: " + fileName + fileName + " copied to input");
 				}
 			}
 		} catch (Exception e) {
-			logger.error(
-					"Exception copying reference files for: " + referenceFilePath.toString() + ", " + e.getMessage());
+			logger.error("Exception copying files for: " + referenceFilePath.toString() + ", " + e.getMessage());
 		}
 
 		var refFilePath = Path.of(inputPath.toString(), exerciseDateString + "-reference.json");
@@ -360,7 +360,8 @@ public class PracticeProcessorTool {
 		return scheduleRecord.date().toString();
 	}
 
-	private void checkSourceOfTruth(String nextExerciseDateString, String instructionText) throws IOException {
+	private void checkSourceOfTruthNextExercise(String nextExerciseDateString, String instructionText)
+			throws IOException {
 		if (!enableFinalize) {
 			logger.info("sourceOfTruth: skipping because not finalizing");
 			return;
@@ -378,13 +379,49 @@ public class PracticeProcessorTool {
 		var sotInstructionText = Files.readString(sotPath);
 
 		if (sotInstructionText.equals(instructionText)) {
-			logger.info("sourceOfTruth: comparison perfect");
+			logger.info("sourceOfTruth: next instructions comparison perfect");
 			return;
 		}
 
-		logger.error("sourceOfTruth does not match local instructions, exiting");
+		logger.error("sourceOfTruth does not match local next instructions, exiting");
 		System.exit(1);
 
+	}
+
+	private void checkSourceOfTruthThisExercise(Path instructionsDirPath) throws Exception {
+		var localReferencePath = Path.of(instructionsDirPath.toString() + "-reference.json");
+		var localReferenceContent = Files.readString(localReferencePath);
+
+		var localInstructionsPath = Path.of(instructionsDirPath + "-instructions.txt");
+		var localInstructionsContent = Files.readString(localInstructionsPath);
+
+		if (!enableFinalize) {
+			logger.info("sourceOfTruth: skipping because not finalizing");
+			return;
+		}
+
+		var sotRootString = cm.getAsString(Key.PATH_SOURCE_OF_TRUTH);
+		if (sotRootString == null || sotRootString.isBlank()) {
+			logger.info("sourceOfTruth: skipping because" + Key.PATH_SOURCE_OF_TRUTH.toString() + " not defined");
+			return;
+		}
+
+		var exerciseYear = exerciseDateString.substring(0, 4);
+		var sotPath = Path.of(sotRootString, exerciseYear, exerciseDateString, exerciseDateString);
+		var sotInstructionText = Files.readString(Path.of(sotPath.toString() + "-instructions.txt"));
+		if (!sotInstructionText.equals(localInstructionsContent)) {
+			logger.error("sourceOfTruth does not match local instructions.txt, exiting");
+			System.exit(1);
+		}
+
+		var sotReferenceJson = Files.readString(Path.of(sotPath.toString() + "-reference.json"));
+		if (!sotReferenceJson.equals(localReferenceContent)) {
+			logger.error("sourceOfTruth does not match local reference.json, exiting");
+			System.exit(1);
+		}
+
+		logger.info("sourceOfTruth: current instructions and reference comparison perfect");
+		return;
 	}
 
 }

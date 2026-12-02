@@ -105,8 +105,8 @@ public class PracticeGeneratorTool {
 	private Path instructionsPath; // path to where we always write instructions
 	private Path newInstructionsPath; // path to where we conditionally write instructions
 	private String newInstructionsPathString;
-	private Path oldReferencePath;
-	private String oldReferencePathString;
+	private Path oldInstructionsPath;
+	private String oldInstructionsPathString;
 	private String originalCommitMessage;
 	private String commitMessage;
 
@@ -159,9 +159,9 @@ public class PracticeGeneratorTool {
 		logger.info("enableFinalize: " + enableFinalize);
 		logger.info("timestamp: " + timestampString);
 
-		var referencePathString = cm.getAsString(GenKey.PATH_REFERENCE);
-		var referencePath = Path.of(referencePathString);
-		logger.info("referencePath: " + referencePath.toString());
+		var instructionsPathString = cm.getAsString(GenKey.PATH_INSTRUCTIONS);
+		var instructionsPath = Path.of(instructionsPathString);
+		logger.info("instructionsPath: " + instructionsPath.toString());
 
 		var metaScheduleFileName = cm.getAsString(GenKey.PATH_META_SCHEDULE);
 		var metaScheduleFile = new File(metaScheduleFileName);
@@ -175,11 +175,11 @@ public class PracticeGeneratorTool {
 		logger.info("rngSeed: " + rngSeed);
 		rng = new Random(rngSeed);
 
-		oldReferencePathString = cm.getAsString(GenKey.PATH_REFERENCE);
-		oldReferencePath = Path.of(oldReferencePathString);
-		var oldReferenceDir = oldReferencePath.toFile();
+		oldInstructionsPathString = cm.getAsString(GenKey.PATH_INSTRUCTIONS);
+		oldInstructionsPath = Path.of(oldInstructionsPathString);
+		var oldReferenceDir = oldInstructionsPath.toFile();
 		if (!oldReferenceDir.exists()) {
-			logger.error(GenKey.PATH_REFERENCE + ": " + oldReferencePathString + " doesn't exist. Exiting!");
+			logger.error(GenKey.PATH_INSTRUCTIONS + ": " + oldInstructionsPathString + " doesn't exist. Exiting!");
 			System.exit(1);
 		}
 
@@ -191,7 +191,6 @@ public class PracticeGeneratorTool {
 			oldDateScheduleMap.put(scheduleRecord.date(), scheduleRecord);
 		}
 		logger.info("read " + oldDateScheduleMap.size() + " schedule records from: " + oldSchedulePathString);
-
 	}
 
 	private void getCommitMessage() throws Exception {
@@ -203,8 +202,8 @@ public class PracticeGeneratorTool {
 		var commitSha1Hash = DigestUtils.sha1Hex(commitMessage);
 		logger.info("commit hash: " + commitSha1Hash);
 
-		oldReferencePathString = cm.getAsString(GenKey.PATH_REFERENCE);
-		var oldHistoryPath = Path.of(oldReferencePathString, "publication-history");
+		oldInstructionsPathString = cm.getAsString(GenKey.PATH_INSTRUCTIONS);
+		var oldHistoryPath = Path.of(oldInstructionsPathString, "publication-history");
 		var oldHistoryDir = oldHistoryPath.toFile();
 		var files = oldHistoryDir.listFiles();
 
@@ -254,7 +253,7 @@ public class PracticeGeneratorTool {
 		}
 
 		var genType = enableFinalize ? "published" : "generated";
-		generationPath = Path.of(historyPathString, "reference-" + genType + "-" + timestampString);
+		generationPath = Path.of(historyPathString, "instructions-" + genType + "-" + timestampString);
 		generationPathString = generationPath.toString();
 
 		makeDirectories();
@@ -283,8 +282,7 @@ public class PracticeGeneratorTool {
 		Files.copy(Path.of(cm.getAsString(GenKey.PATH_ROOT), configurationFileName),
 				Path.of(generationPathString, configurationFileName.split("/")[1]));
 
-		instructionsPath = Path.of(generationPathString, "instructions");
-		FileUtils.makeDirIfNeeded(instructionsPath);
+		instructionsPath = Path.of(generationPathString);
 
 		newInstructionsPath = Path.of(generationPathString, "new-instructions");
 		FileUtils.makeDirIfNeeded(newInstructionsPath);
@@ -297,7 +295,6 @@ public class PracticeGeneratorTool {
 		for (var year = startYear; year <= endYear; ++year) {
 			var yearString = String.valueOf(year);
 			FileUtils.makeDirIfNeeded(generationPath, yearString);
-			FileUtils.makeDirIfNeeded(instructionsPath, yearString);
 			if (year >= cutoverYear) {
 				FileUtils.makeDirIfNeeded(newInstructionsPath, yearString);
 			}
@@ -319,13 +316,7 @@ public class PracticeGeneratorTool {
 		for (var schedule : scheduleList) {
 			var date = schedule.date();
 			var exerciseYear = String.valueOf(date.getYear());
-
-			var referencePath = Path.of(generationPathString, exerciseYear, date.toString());
-			FileUtils.createDirectory(referencePath);
-
 			var instructionPath = Path.of(instructionsPath.toString(), exerciseYear, date.toString());
-			FileUtils.createDirectory(instructionPath);
-
 			var newInstructionPath = Path.of(newInstructionsPath.toString(), exerciseYear, date.toString());
 
 			if (cutoverDate != null && date.isAfter(cutoverDate)) {
@@ -342,47 +333,35 @@ public class PracticeGeneratorTool {
 					continue;
 				}
 
+				FileUtils.createDirectory(instructionPath);
 				var m = generator.generateMessage(date, schedule);
 				var instructions = generator.generateIntructions(m, date, schedule, enableFinalize, now);
 
 				var objectMapper = JsonMapper.builder().addModule(new JavaTimeModule()).build();
 				var json = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(m);
-				Files.writeString(Path.of(referencePath.toString(), DTF.format(date) + "-reference.json"), json);
+				Files.writeString(Path.of(instructionPath.toString(), //
+						DTF.format(date) + "-reference.json"), json);
 
-				Files.writeString(Path.of(instructionPath.toString(), DTF.format(date) + "-instructions.txt"),
-						instructions);
+				Files.writeString(Path.of(instructionPath.toString(), //
+						DTF.format(date) + "-instructions.txt"), instructions);
 
 				FileUtils.createDirectory(newInstructionPath);
-				Files.writeString(Path.of(newInstructionPath.toString(), DTF.format(date) + "-instructions.txt"),
-						instructions);
-			} else {
-				// copy old reference.json, plus marker file from (old) reference
-				var oldReferencePath = Path.of(oldReferencePathString, exerciseYear, date.toString());
-				var oldReferenceDir = oldReferencePath.toFile();
-				if (!oldReferenceDir.exists()) {
-					logger.warn("reference dir: " + oldReferencePath.toString()
-							+ " doesn't exist, but before cutoverDate: " + cutoverDate.toString() + ", skipping");
+				Files.writeString(Path.of(newInstructionPath.toString(), //
+						DTF.format(date) + "-reference.json"), json);
+
+				Files.writeString(Path.of(newInstructionPath.toString(), //
+						DTF.format(date) + "-instructions.txt"), instructions);
+			} else { // before or equal to the cutoverDate
+				if (!schedule.isPractice()) {
 					continue;
 				}
+				FileUtils.createDirectory(instructionPath);
 
-				try (Stream<Path> stream = Files.list(oldReferencePath)) {
-					var paths = stream.filter(Files::isRegularFile) // Filters out subdirectories
-							.toList();
-
-					for (var path : paths) {
-						var fileName = path.getFileName().toString();
-						Path newPath = Path.of(referencePath.toString(), fileName);
-						Files.copy(path, newPath);
-						logger.debug("copied: " + path.toString() + " to " + newPath.toString());
-					} // end loop over path in paths
-				} // end try over stream
-
-				// copy old instructions in reference, to instructions/
-				// DO NOT COPY OLD instructions to new instructions
-				var oldInstructionPath = Path.of(oldReferencePathString, "instructions", exerciseYear, date.toString());
-				var olsInstructionDir = oldInstructionPath.toFile();
-				if (!olsInstructionDir.exists()) {
-					logger.warn("instructions dir: " + oldInstructionPath.toString()
+				// copy old reference.json, plus marker file from (old)
+				var oldInstructionPath = Path.of(oldInstructionsPathString, exerciseYear, date.toString());
+				var oldInstructionDir = oldInstructionPath.toFile();
+				if (!oldInstructionDir.exists()) {
+					logger.warn("old instruction dir: " + oldInstructionPath.toString()
 							+ " doesn't exist, but before cutoverDate: " + cutoverDate.toString() + ", skipping");
 					continue;
 				}
@@ -390,15 +369,13 @@ public class PracticeGeneratorTool {
 				try (Stream<Path> stream = Files.list(oldInstructionPath)) {
 					var paths = stream.filter(Files::isRegularFile) // Filters out subdirectories
 							.toList();
-
 					for (var path : paths) {
 						var fileName = path.getFileName().toString();
 						Path newPath = Path.of(instructionPath.toString(), fileName);
 						Files.copy(path, newPath);
-						logger.debug("copied: " + path.toString() + " to " + newPath.toString());
+						logger.info("copied old: " + path.toString() + " to " + newPath.toString());
 					} // end loop over path in paths
 				} // end try over stream
-
 			} // end if before cutoverDate
 		} // end loop over schedules
 	} // end function generateExercises
@@ -406,14 +383,8 @@ public class PracticeGeneratorTool {
 	private void doFinalization() throws Exception {
 		logger.info("### BEGIN FINALIZATION");
 
-		// make zip file
-		var historyPathString = cm.getAsString(GenKey.PATH_REFERENCE_HISTORY);
-		var zipFilePath = Path.of(historyPathString, "reference-published-" + timestampString + ".zip");
-		FileUtils.zipDirectory(generationPath, zipFilePath);
-		logger.info("created zip file: " + zipFilePath.toString());
-
-		// copy old-reference publication-history folder
-		var oldPubHistoryPath = Path.of(oldReferencePathString, "publication-history");
+		// copy old publication-history folder
+		var oldPubHistoryPath = Path.of(oldInstructionsPathString, "publication-history");
 		var newPubHistoryPath = Path.of(generationPathString, "publication-history");
 		FileUtils.copyDirectory(oldPubHistoryPath, newPubHistoryPath);
 		logger.info("copied " + oldPubHistoryPath.toString() + " to " + newPubHistoryPath);
@@ -423,23 +394,23 @@ public class PracticeGeneratorTool {
 		Files.writeString(Path.of(newPubHistoryPath.toString(), markerString), commitMessage);
 		logger.info("wrote publication record: " + markerString + " to " + newPubHistoryPath.toString());
 
-		// copy publication history to instructions/ and new-instructions/
-		FileUtils.copyDirectory(newPubHistoryPath, Path.of(instructionsPath.toString(), "publication-history"));
+		// copy publication history to new-instructions/
 		FileUtils.copyDirectory(newPubHistoryPath, Path.of(newInstructionsPath.toString(), "publication-history"));
 		logger.info("copied publication-history to instructions/ and new-instructions/");
 
-		// copy schedule.csv to resources
-		var oldSchedulePathString = cm.getAsString(GenKey.PATH_SCHEDULE);
-		Files.copy(Path.of(generationPathString, "schedule.csv"), Path.of(oldSchedulePathString),
-				StandardCopyOption.REPLACE_EXISTING);
-		logger.info("copied schedule.csv to " + oldSchedulePathString);
+		// copy all files to newInstructions
+		try (Stream<Path> stream = Files.list(generationPath)) {
+			var paths = stream.filter(Files::isRegularFile) // Filters out subdirectories
+					.toList();
+			for (var path : paths) {
+				var fileName = path.getFileName().toString();
+				Path newPath = Path.of(newInstructionsPathString, fileName);
+				Files.copy(path, newPath);
+				logger.info("copied: " + path.toString() + " to " + newPath.toString());
+			} // end loop over path in paths
+		} // end try over stream
 
-		// copy schedule.csv to newInstructions
-		Files.copy(Path.of(generationPathString, "schedule.csv"), Path.of(newInstructionsPathString, "schedule.csv"),
-				StandardCopyOption.REPLACE_EXISTING);
-		logger.info("copied schedule.csv to " + newInstructionsPathString);
-
-		// copy new-instructions to all REMOTE publication sinks
+		// copy new-instructions to all REMOTE publication sinks var
 		var publishingPathsString = cm.getAsString(GenKey.PATH_PUBLICATION).split(",");
 		for (var publishingPathString : publishingPathsString) {
 			var publishingPath = Path.of(publishingPathString);
@@ -447,25 +418,22 @@ public class PracticeGeneratorTool {
 			logger.info("Published (new) instructions to: " + publishingPathString);
 		}
 
-		// copy generation to all REMOTE archive sinks
-		var archivingPathsString = cm.getAsString(GenKey.PATH_ARCHIVE).split(",");
-		for (var archivingPathString : archivingPathsString) {
-			var archivingPath = Path.of(archivingPathString, "reference-history-" + timestampString);
-			FileUtils.copyDirectory(generationPath, archivingPath);
-			logger.info("Archived to: " + archivingPath.toString());
-		}
+		// copy schedule.csv to resources
+		var oldSchedulePathString = cm.getAsString(GenKey.PATH_SCHEDULE);
+		Files.copy(Path.of(generationPathString, "schedule.csv"), Path.of(oldSchedulePathString),
+				StandardCopyOption.REPLACE_EXISTING);
+		logger.info("copied schedule.csv to " + oldSchedulePathString);
+
+		// delete old-instructions
+		FileUtils.deleteDirectory(oldInstructionsPath);
+
+		// copy generationPath to instructions
+		FileUtils.copyDirectory(generationPath, oldInstructionsPath);
 
 		// notify folks via email
-		var body = "Published Date: " + now.toLocalDate().toString() //
-				+ ", Time: " + now.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + "\n" //
-				+ commitMessage;
+		var body = "Published Date: " + now.toLocalDate().toString() + ", Time: "
+				+ now.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + "\n" + commitMessage;
 		EmailService.sendSimpleEmail(cm, "New ETO Practice Instructions published!", body);
-
-		// delete old-reference
-		FileUtils.deleteDirectory(oldReferencePath);
-
-		// copy generationPath to reference
-		FileUtils.copyDirectory(generationPath, oldReferencePath);
 
 		logger.info("### END FINALIZATION");
 	} // end function doFinalization

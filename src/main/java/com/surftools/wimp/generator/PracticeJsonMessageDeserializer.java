@@ -195,7 +195,12 @@ public class PracticeJsonMessageDeserializer {
 		while (it.hasNext()) {
 			var jsonLineItem = it.next();
 			if (jsonLineItem != null) {
-				var quantity = jsonLineItem.get("quantity").asText();
+				var jsonNode = jsonLineItem.get("quantity");
+				if (jsonNode == null) {
+					lineItems.add(LineItem.EMPTY);
+					continue;
+				}
+				var quantity = jsonNode.asText();
 				var kind = jsonLineItem.get("kind").asText();
 				var type = jsonLineItem.get("type").asText();
 				var item = jsonLineItem.get("item").asText();
@@ -215,18 +220,18 @@ public class PracticeJsonMessageDeserializer {
 		var priority = json.get("priority").asText();
 		var approvedBy = json.get("approvedBy").asText();
 
-		var logisticsOrderNumber = json.get("logisticsOrderNumber").asText();
-		var supplierInfo = json.get("supplierInfo").asText();
-		var supplierName = json.get("supplierName").asText();
-		var supplierPointOfContact = json.get("supplierPointOfContact").asText();
-		var supplyNotes = json.get("supplyNotes").asText();
-		var logisticsAuthorizer = json.get("logisticsAuthorizer").asText();
-		var logisticsDateTime = json.get("logisticsDateTime").asText();
-		var orderedBy = json.get("orderedBy").asText();
+		var logisticsOrderNumber = "";
+		var supplierInfo = "";
+		var supplierName = "";
+		var supplierPointOfContact = "";
+		var supplyNotes = "";
+		var logisticsAuthorizer = "";
+		var logisticsDateTime = "";
+		var orderedBy = "";
 
-		var financeComments = json.get("financeComments").asText();
-		var financeName = json.get("financeName").asText();
-		var financeDateTime = json.get("financeDateTime").asText();
+		var financeComments = "";
+		var financeName = "";
+		var financeDateTime = "";
 
 		var version = "n/a";
 		var expressVersion = "n/a";
@@ -475,7 +480,7 @@ public class PracticeJsonMessageDeserializer {
 		var opToTime = json.get("opToTime").asText();
 		var patientTrackingManager = json.get("patientTrackingManager").asText();
 		var facilityName = json.get("facilityName").asText();
-		var formVersion = json.get("formVersion").asText();
+		var formVersion = "n/a";
 		var expressVersion = "n/a";
 
 		var casualtyMap = new HashMap<String, CasualtyEntry>();
@@ -525,8 +530,8 @@ public class PracticeJsonMessageDeserializer {
 		var attachCSV = json.get("attachCSV").asText();
 		var formLatitude = json.get("formLatitude").asText();
 		var formLongitude = json.get("formLongitude").asText();
-		var formVersion = json.get("formVersion").asText();
-		var expressVersion = json.get("expressVersion").asText();
+		var formVersion = "n/a";
+		var expressVersion = "n/a";
 
 		var m = new BloodAvailabilityMessage(exportedMessage, isExercise, formDateTime, //
 				facilityName, facilityAddress, facilityContactName, facilityPhoneNumber, //
